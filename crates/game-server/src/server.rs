@@ -160,7 +160,7 @@ impl Server {
                 }
             }
 
-            // Clear the buffer after all bytes have been written.
+
             if !disconnected && client.written == client.outgoing.len() {
                 client.outgoing.clear();
                 client.written = 0;
