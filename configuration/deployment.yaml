@@ -1,0 +1,20 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: type-racer
+spec:
+  replicas: 3
+  selector:
+    matchLabels:
+      app: type-racer
+  template:
+    metadata:
+      labels:
+        app: type-racer
+    spec:
+      containers:
+        - name: type-racer
+          image: docker.io/library/type-racer:v1
+          imagePullPolicy: Never
+          ports:
+            - containerPort: 8080
