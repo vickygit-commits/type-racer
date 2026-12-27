@@ -1,0 +1,154 @@
+@startuml game-core
+title game-core class diagram
+
+skinparam classAttributeIconSize 0
+skinparam shadowing false
+skinparam linetype ortho
+hide empty members
+
+' ---------- scoring module ----------
+class scoring <<module>> {
+  +CHARS_PER_WORD: f64
+  +graphemes_character(text: &str): Vec<String>
+  +wpm(correct_chars: usize, elapsed_ms: u64): f64
+  +accuracy(correct: usize, total: usize): f64
+}
+
+' ---------- typing module ----------
+enum Key {
+  Char(String)
+  Backspace
+}
+
+enum TypingError {
+  InvalidInput
+}
+
+class Typing <<struct>> {
+  -typed: Vec<String>
+  -total_keystrokes: usize
+  -correct_keystrokes: usize
+  --
+  +new(): Typing
+  +apply(key: Key, passage: &[String]): Result<(), TypingError>
+  +correct_chars(passage: &[String]): usize
+  +is_complete(passage: &[String]): bool
+  +typed_len(): usize
+  +total_keystrokes(): usize
+  +correct_keystrokes(): usize
+}
+
+' ---------- race module ----------
+enum Phase {
+  Lobby
+  Countdown
+  Racing
+  Finished
+}
+
+enum RaceError {
+  WrongPhase(Phase)
+  RoomLocked
+  RoomFull
+  DuplicatePlayer
+  UnknownPlayer
+  NotEnoughPlayers
+  NotAllReady
+  EmptyPassage
+  AlreadyFinished
+  PlayerDisconnected
+  Typing(TypingError)
+}
+
+enum FinalStatus {
+  Finished
+  DidNotFinish
+}
+
+class RaceConfig <<struct>> {
+  +capacity: usize
+  +min_players: usize
+  +max_duration_ms: u64
+}
+
+class Player <<struct, private>> {
+  -typing: Typing
+  -ready: bool
+  -connected: bool
+  -finish_ms: Option<u64>
+  -finish_seq: Option<u64>
+}
+
+class Progress <<struct>> {
+  +typed_len: usize
+  +correct_chars: usize
+  +finished: bool
+}
+
+class PlayerResult <<struct>> {
+  +player: PlayerId
+  +rank: usize
+  +status: FinalStatus
+  +finish_time_ms: Option<u64>
+  +wpm: f64
+  +accuracy: f64
+  +progress: usize
+}
+
+class Race <<struct>> {
+  -config: RaceConfig
+  -passage: Vec<String>
+  -phase: Phase
+  -players: BTreeMap<PlayerId, Player>
+  -start_ms: Option<u64>
+  -ended_ms: Option<u64>
+  -next_finish_seq: u64
+  --R1 (implemented)--
+  +new(passage: &str, config: RaceConfig): Result<Race, RaceError>
+  +phase(): Phase
+  +player_count(): usize
+  +add_player(id: PlayerId): Result<(), RaceError>
+  +set_ready(id: PlayerId, ready: bool): Result<(), RaceError>
+  --R2 to R6 (todo)--
+  +start_countdown(): Result<(), RaceError>
+  +begin_race(now_ms: u64): Result<(), RaceError>
+  +apply_key(id, key: Key, now_ms): Result<Progress, RaceError>
+  +tick(now_ms: u64): Phase
+  +set_connected(id, connected: bool, now_ms): Result<(), RaceError>
+  +standings(now_ms: u64): Vec<PlayerResult>
+  +results(): Result<Vec<PlayerResult>, RaceError>
+  +reset(passage: &str): Result<(), RaceError>
+}
+
+' ---------- relationships ----------
+Race *-- "1" RaceConfig : config
+Race *-- "1..*" Player : players
+Race --> Phase : phase
+Player *-- "1" Typing : typing
+
+Typing ..> Key : uses
+Typing ..> TypingError : returns
+Typing ..> scoring : graphemes
+
+Race ..> RaceError : returns
+Race ..> Progress : returns
+Race ..> PlayerResult : returns
+Race ..> scoring : wpm, accuracy
+
+RaceError --> Phase : WrongPhase
+RaceError --> TypingError : wraps
+PlayerResult --> FinalStatus : status
+
+note right of Player
+  Private to race.rs.
+  Outside code only sees
+  Progress and PlayerResult.
+end note
+
+note bottom of Race
+  Core never reads a clock.
+  Every time-dependent method
+  takes now_ms from the caller.
+end note
+
+@enduml
