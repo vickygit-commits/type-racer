@@ -56,6 +56,8 @@ pub enum RaceError {
     DuplicatePlayer,
     UnknownPlayer,
     EmptyPassage,
+    NotEnoughPlayers,
+    NotAllReady
 }
 
 
@@ -115,4 +117,40 @@ impl Race {
         player.ready = ready;
         Ok(())
     }
+
+    pub fn start_countdown(&mut self) -> Result<(), RaceError> {
+        if self.phase != Phase::Lobby {
+            return Err(RaceError::WrongPhase(self.phase));
+        }
+        let mut connected= 0;
+        let mut all_ready= true;
+        for player in self.players.values() {
+            if player.connected {
+                connected += 1;
+                if !player.ready {
+                    all_ready = false;
+                }
+            }
+        }
+
+        if connected < self.config.min_player {
+            return Err(RaceError::NotEnoughPlayers);
+        }
+        if !all_ready {
+        return Err(RaceError::NotAllReady);
+        }
+
+        self.phase = Phase::Countdown;
+        Ok(())
+    }
+
+    pub fn begin_race(&mut self, now_ms: u64) -> Result<(), RaceError> {
+        if self.phase !=  Phase::Countdown {
+            return Err(RaceError::WrongPhase(self.phase))
+        }
+        self.start_ms = Some(now_ms);
+        self.phase = Phase::Racing;
+        Ok(())
+    }
+
 }
