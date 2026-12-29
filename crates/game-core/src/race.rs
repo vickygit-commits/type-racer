@@ -1,7 +1,6 @@
 use crate::scoring::graphemes_character;
-use crate::typing::Typing;
 use std::collections::BTreeMap;
-
+use crate::typing::{Key,Typing,TypingError};
 pub type PlayerId = u64;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Phase {
@@ -12,19 +11,26 @@ pub enum Phase {
 }
 
 #[derive(Debug, Clone)]
-struct Player {
-    typing: Typing,
-    ready: bool,
-    connected: bool,
-    finish_ms: Option<u64>,
-    finish_seq: Option<u64>
+pub struct Player {
+    pub typing: Typing,
+    pub ready: bool,
+    pub connected: bool,
+    pub finish_ms: Option<u64>,
+    pub finish_seq: Option<u64>
 }
+
 
 #[derive(Debug, Clone)]
 pub struct RaceConfig {
     pub capacity: usize,
     pub min_player: usize,
     pub max_duration_ms: u64
+}
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Progress {
+    pub typed_len: usize,
+    pub correct_chars: usize,
+    pub finished: bool,
 }
 
 impl Default for RaceConfig {
@@ -57,7 +63,10 @@ pub enum RaceError {
     UnknownPlayer,
     EmptyPassage,
     NotEnoughPlayers,
-    NotAllReady
+    NotAllReady,
+    PlayerDisconnected,
+    AlreadyFinished,
+    Typing(TypingError)
 }
 
 
@@ -151,6 +160,28 @@ impl Race {
         self.start_ms = Some(now_ms);
         self.phase = Phase::Racing;
         Ok(())
+    }
+
+    pub fn apply_key(&mut self, id: PlayerId, key: Key,now_ms: u64) -> Result<Progress, RaceError> {
+        if self.phase != Phase::Racing {
+            return Err(RaceError::WrongPhase(self.phase))
+        }
+        let start = self.start_ms;
+        let player = self.players.get_mut(&id).ok_or(RaceError::UnknownPlayer)?;
+        if !player.connected {
+            return Err(RaceError::PlayerDisconnected);
+        }
+        if player.finish_ms.is_some() {
+            return Err(RaceError::AlreadyFinished);
+        }
+        player.typing.apply(key, &self.passage).map_err(RaceError::Typing)?;
+        let finished = player.typing.is_complete(&self.passage);
+        if finished {
+            player.finish_ms = Some(now_ms.saturating_sub(start.expect("It might come or may not")));
+            player.finish_seq = Some(self.next_finish_seq);
+            self.next_finish_seq += 1;
+        }
+        Ok(Progress { typed_len: player.typing.typed_len(), correct_chars: player.typing.correct_chars(&self.passage), finished })
     }
 
 }
